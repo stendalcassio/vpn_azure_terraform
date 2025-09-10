@@ -109,7 +109,7 @@ git push origin main
 | `gateway_type` | Gateway type | `Vpn` |
 | `sku` | Gateway SKU | `VpnGw1` |
 | `vpn_type` | VPN type | `RouteBased` |
-| `connection_name` | VPN connection name | `CNC_ipsec_vivo` |
+| `connection_name` | VPN connection name | `Example_Connection` |
 | `connection_type` | Connection type | `IPsec` |
 
 ### GitHub Actions Schedule
