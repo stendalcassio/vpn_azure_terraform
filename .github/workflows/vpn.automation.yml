@@ -1,0 +1,104 @@
+---
+name: VPN Automation
+
+on:
+  # Execução automática por horário (HABILITADO PARA TESTE)
+  # schedule:
+    # Criar VPN às 07:40 (UTC-3 = 10:40 UTC)
+    # - cron: '40 10 * * 1-5'  # Segunda a sexta às 07:40 BRT
+    # Destruir VPN às 16:30 (UTC-3 = 19:30 UTC) - DESABILITADO
+    # - cron: '30 19 * * 1-5'  # Segunda a sexta às 16:30 BRT
+
+  # Execução manual
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Ação a executar'
+        required: true
+        default: 'apply'
+        type: choice
+        options:
+          - apply
+          - destroy
+          - plan
+
+env:
+  TF_VERSION: '1.6.0'
+
+jobs:
+  vpn-automation:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Login to Azure
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Terraform Init
+        run: terraform init
+        working-directory: ./
+
+      - name: Import Existing Resources (if needed)
+        if: github.event.inputs.action == 'destroy'
+        run: |
+          # Try to import existing resources
+          terraform import azurerm_virtual_network_gateway.vpn_gateway \
+            /subscriptions/a439d617-4a61-42ac-98b7-98ce5b41d38b/resourceGroups/InfraNacional/providers/Microsoft.Network/virtualNetworkGateways/VNG_s2s || true
+          terraform import azurerm_virtual_network_gateway_connection.vpn_connection \
+            /subscriptions/a439d617-4a61-42ac-98b7-98ce5b41d38b/resourceGroups/InfraNacional/providers/Microsoft.Network/connections/CNC_ipsec_vivo || true
+        working-directory: ./
+
+      - name: Determine Action
+        id: action
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            # Verifica o horário para determinar a ação
+            current_hour=$(date -u +%H)
+          if [ "$current_hour" = "10" ]; then
+            echo "action=apply" >> $GITHUB_OUTPUT
+            echo "message=🟢 Criando VPN - Horário de trabalho iniciado" \
+              >> $GITHUB_OUTPUT
+          fi
+          else
+            echo "action=${{ github.event.inputs.action }}" >> $GITHUB_OUTPUT
+            echo "message=🔧 Execução manual: " \
+              "${{ github.event.inputs.action }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Terraform Plan
+        if: |
+          steps.action.outputs.action == 'plan' ||
+          steps.action.outputs.action == 'apply'
+        run: terraform plan -out=tfplan
+        working-directory: ./
+
+      - name: Terraform Apply
+        if: steps.action.outputs.action == 'apply'
+        run: terraform apply -auto-approve tfplan
+        working-directory: ./
+
+      - name: Terraform Destroy
+        if: steps.action.outputs.action == 'destroy'
+        run: terraform destroy -auto-approve
+        working-directory: ./
+
+      - name: Notify Success
+        if: success()
+        run: |
+          echo "✅ ${{ steps.action.outputs.message }}"
+          echo "Terraform executado com sucesso!"
+
+      - name: Notify Failure
+        if: failure()
+        run: |
+          echo "❌ Falha na execução do Terraform!"
+          echo "Verifique os logs para mais detalhes."
